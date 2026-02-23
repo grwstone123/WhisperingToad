@@ -178,6 +178,88 @@ impl Database {
             .ok_or_else(|| AppError::Invalid("failed to read inserted profile".to_string()))
     }
 
+    pub fn list_profiles(&self, project_id: i64) -> AppResult<Vec<Profile>> {
+        let conn = self.connect()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, project_id, name, start_url, include_params_json, exclude_params_json,
+                    max_urls, max_depth, concurrency, created_at, updated_at
+             FROM profiles
+             WHERE project_id = ?1
+             ORDER BY updated_at DESC, id DESC"
+        )?;
+
+        let rows = stmt.query_map(params![project_id], |row| {
+            let include_json: String = row.get(4)?;
+            let exclude_json: String = row.get(5)?;
+            let include_params: Vec<String> = serde_json::from_str(&include_json).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    4,
+                    rusqlite::types::Type::Text,
+                    Box::new(e)
+                )
+            })?;
+            let exclude_params: Vec<String> = serde_json::from_str(&exclude_json).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    5,
+                    rusqlite::types::Type::Text,
+                    Box::new(e)
+                )
+            })?;
+
+            Ok(Profile {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                name: row.get(2)?,
+                start_url: row.get(3)?,
+                include_params,
+                exclude_params,
+                max_urls: row.get(6)?,
+                max_depth: row.get(7)?,
+                concurrency: row.get(8)?,
+                created_at: row.get(9)?,
+                updated_at: row.get(10)?
+            })
+        })?;
+
+        let mut profiles = Vec::new();
+        for row in rows {
+            profiles.push(row?);
+        }
+        Ok(profiles)
+    }
+
+    pub fn update_profile(&self, profile_id: i64, input: &ProfileInput) -> AppResult<Profile> {
+        let include_json = serde_json::to_string(&input.include_params)?;
+        let exclude_json = serde_json::to_string(&input.exclude_params)?;
+        let now = now_ts();
+
+        let conn = self.connect()?;
+        let rows = conn.execute(
+            "UPDATE profiles
+             SET name = ?1, start_url = ?2, include_params_json = ?3, exclude_params_json = ?4,
+                 max_urls = ?5, max_depth = ?6, concurrency = ?7, updated_at = ?8
+             WHERE id = ?9",
+            params![
+                &input.name,
+                &input.start_url,
+                &include_json,
+                &exclude_json,
+                input.max_urls,
+                input.max_depth,
+                input.concurrency,
+                &now,
+                profile_id
+            ]
+        )?;
+
+        if rows == 0 {
+            return Err(AppError::Invalid(format!("profile {} not found", profile_id)));
+        }
+
+        self.get_profile(profile_id)?
+            .ok_or_else(|| AppError::Invalid(format!("failed to read updated profile {}", profile_id)))
+    }
+
     pub fn get_profile(&self, profile_id: i64) -> AppResult<Option<Profile>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
@@ -688,6 +770,29 @@ mod tests {
             .expect("issues should list");
         assert_eq!(pages.total, 1);
         assert_eq!(issues.total, 1);
+
+        let listed_profiles = db
+            .list_profiles(project.id)
+            .expect("profiles should list");
+        assert_eq!(listed_profiles.len(), 1);
+
+        let updated = db
+            .update_profile(
+                profile.id,
+                &ProfileInput {
+                    name: "updated".to_string(),
+                    start_url: "https://example.com/start".to_string(),
+                    include_params: vec!["id".to_string()],
+                    exclude_params: vec!["utm_source".to_string()],
+                    max_urls: 500,
+                    max_depth: 2,
+                    concurrency: 3
+                }
+            )
+            .expect("profile should update");
+
+        assert_eq!(updated.name, "updated");
+        assert_eq!(updated.start_url, "https://example.com/start");
     }
 
     #[test]

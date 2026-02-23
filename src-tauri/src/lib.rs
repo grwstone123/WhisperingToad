@@ -41,6 +41,8 @@ pub fn run() {
             tauri_commands::create_project,
             tauri_commands::list_projects,
             tauri_commands::create_profile,
+            tauri_commands::list_profiles,
+            tauri_commands::update_profile,
             tauri_commands::get_profile,
             tauri_commands::start_run,
             tauri_commands::get_run_status,

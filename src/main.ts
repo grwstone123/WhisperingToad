@@ -76,8 +76,9 @@ type ExportType = "pages" | "issues";
 
 const state: {
   projects: Project[];
+  profiles: Profile[];
   selectedProjectId: number | null;
-  selectedProfile: Profile | null;
+  selectedProfileId: number | null;
   activeRun: Run | null;
   runStatus: RunStatus | null;
   activeTab: string;
@@ -85,8 +86,9 @@ const state: {
   issuesPage: number;
 } = {
   projects: [],
+  profiles: [],
   selectedProjectId: null,
-  selectedProfile: null,
+  selectedProfileId: null,
   activeRun: null,
   runStatus: null,
   activeTab: "projects",
@@ -105,7 +107,7 @@ root.innerHTML = `
 
   <nav class="tabs" id="tabs">
     <button data-tab="projects" class="tab active">Projects</button>
-    <button data-tab="profile" class="tab">Crawl Config / Profile</button>
+    <button data-tab="profile" class="tab">Crawl Setup</button>
     <button data-tab="pages" class="tab">Pages</button>
     <button data-tab="issues" class="tab">Issues</button>
     <button data-tab="exports" class="tab">Exports</button>
@@ -116,9 +118,10 @@ root.innerHTML = `
   <main>
     <section id="tab-projects" class="panel active">
       <h2>Projects</h2>
+      <p class="hint">Create a project first. Profiles and runs are scoped to a selected project.</p>
       <form id="project-form" class="form-inline">
         <input id="project-name" placeholder="Project name" required />
-        <button type="submit">Create</button>
+        <button type="submit">Create Project</button>
       </form>
       <table>
         <thead><tr><th>ID</th><th>Name</th><th>Updated</th><th>Action</th></tr></thead>
@@ -127,20 +130,77 @@ root.innerHTML = `
     </section>
 
     <section id="tab-profile" class="panel">
-      <h2>Crawl Profile</h2>
-      <p id="profile-project-info">Select a project first.</p>
+      <h2>Crawl Setup</h2>
+      <div class="setup-card">
+        <strong>Setup steps</strong>
+        <ol>
+          <li>Select a project.</li>
+          <li>Create a new profile or pick an existing one.</li>
+          <li>Start crawl run using the selected profile.</li>
+        </ol>
+      </div>
+
+      <p id="profile-project-info">Select a project from the Projects tab first.</p>
+
+      <div class="profile-toolbar">
+        <label>
+          Saved profiles
+          <select id="profile-select">
+            <option value="">No profile selected</option>
+          </select>
+        </label>
+        <button id="refresh-profiles" type="button">Refresh Profiles</button>
+        <button id="clear-profile-form" type="button">New Profile Form</button>
+      </div>
+
       <form id="profile-form" class="stacked-form">
-        <input id="profile-name" placeholder="Profile name" value="Default" required />
-        <input id="start-url" placeholder="https://example.com" required />
-        <label>Include params (comma-separated)<input id="include-params" /></label>
-        <label>Exclude params (comma-separated)<input id="exclude-params" value="utm_source,utm_medium,utm_campaign" /></label>
-        <label>Max URLs<input id="max-urls" type="number" min="1" value="5000" /></label>
-        <label>Max Depth<input id="max-depth" type="number" min="0" value="4" /></label>
-        <label>Concurrency<input id="concurrency" type="number" min="1" max="32" value="8" /></label>
-        <button type="submit">Save Profile</button>
+        <label>
+          Profile name
+          <input id="profile-name" placeholder="Default" value="Default" required />
+          <span class="field-hint">Use clear names, e.g. \"Marketing Site - Full Crawl\".</span>
+        </label>
+
+        <label>
+          Start URL
+          <input id="start-url" placeholder="https://example.com" required />
+          <span class="field-hint">Crawl starts here and stays on the same host.</span>
+        </label>
+
+        <label>
+          Include query parameters (comma-separated)
+          <input id="include-params" placeholder="id,lang" />
+          <span class="field-hint">If set, only these query params are kept during URL normalization.</span>
+        </label>
+
+        <label>
+          Exclude query parameters (comma-separated)
+          <input id="exclude-params" value="utm_source,utm_medium,utm_campaign" />
+          <span class="field-hint">Ignored when include list is set.</span>
+        </label>
+
+        <label>
+          Max URLs
+          <input id="max-urls" type="number" min="1" value="5000" />
+          <span class="field-hint">Hard cap for pages visited in one run.</span>
+        </label>
+
+        <label>
+          Max depth
+          <input id="max-depth" type="number" min="0" value="4" />
+          <span class="field-hint">0 = only start URL, 1 = direct links, etc.</span>
+        </label>
+
+        <label>
+          Concurrency
+          <input id="concurrency" type="number" min="1" max="32" value="8" />
+          <span class="field-hint">Parallel requests. Start low if target site is sensitive.</span>
+        </label>
       </form>
+
       <div class="actions-row">
-        <button id="start-run">Start Crawl Run</button>
+        <button id="save-new-profile" type="button">Save as New Profile</button>
+        <button id="update-profile" type="button">Update Selected Profile</button>
+        <button id="start-run" type="button" class="primary">Start Crawl Run</button>
       </div>
     </section>
 
@@ -156,9 +216,9 @@ root.innerHTML = `
         <tbody id="pages-body"></tbody>
       </table>
       <div class="pager">
-        <button id="pages-prev">Prev</button>
+        <button id="pages-prev" type="button">Prev</button>
         <span id="pages-page-label">Page 1</span>
-        <button id="pages-next">Next</button>
+        <button id="pages-next" type="button">Next</button>
       </div>
     </section>
 
@@ -179,9 +239,9 @@ root.innerHTML = `
         <tbody id="issues-body"></tbody>
       </table>
       <div class="pager">
-        <button id="issues-prev">Prev</button>
+        <button id="issues-prev" type="button">Prev</button>
         <span id="issues-page-label">Page 1</span>
-        <button id="issues-next">Next</button>
+        <button id="issues-next" type="button">Next</button>
       </div>
     </section>
 
@@ -190,8 +250,8 @@ root.innerHTML = `
       <p>Export current run results to deterministic UTF-8 CSV files.</p>
       <div class="actions-row">
         <input id="export-path" placeholder="/tmp/pages.csv" />
-        <button data-export="pages" class="export-btn">Export Pages CSV</button>
-        <button data-export="issues" class="export-btn">Export Issues CSV</button>
+        <button data-export="pages" class="export-btn" type="button">Export Pages CSV</button>
+        <button data-export="issues" class="export-btn" type="button">Export Issues CSV</button>
       </div>
       <pre id="export-log">No export performed.</pre>
     </section>
@@ -218,32 +278,6 @@ function switchTab(tab: string): void {
   });
 }
 
-async function loadProjects(): Promise<void> {
-  state.projects = await invoke<Project[]>("list_projects");
-  const body = qs("#projects-body");
-  body.innerHTML = state.projects
-    .map(
-      (p) => `<tr>
-        <td>${p.id}</td><td>${p.name}</td><td>${new Date(p.updated_at).toLocaleString()}</td>
-        <td><button data-project-id="${p.id}" class="select-project">Select</button></td>
-      </tr>`
-    )
-    .join("");
-
-  document.querySelectorAll<HTMLButtonElement>(".select-project").forEach((button) => {
-    button.onclick = async () => {
-      const id = Number(button.dataset.projectId);
-      state.selectedProjectId = id;
-      state.selectedProfile = null;
-      state.activeRun = null;
-      state.runStatus = null;
-      qs("#profile-project-info").textContent = `Selected project #${id}`;
-      setStatus(`Project #${id} selected.`);
-      switchTab("profile");
-    };
-  });
-}
-
 function toList(raw: string): string[] {
   return raw
     .split(",")
@@ -251,14 +285,29 @@ function toList(raw: string): string[] {
     .filter(Boolean);
 }
 
-async function saveProfile(event: Event): Promise<void> {
-  event.preventDefault();
-  if (!state.selectedProjectId) {
-    setStatus("Select a project before creating a profile.");
+function setProfileForm(profile?: Profile): void {
+  if (!profile) {
+    qs<HTMLInputElement>("#profile-name").value = "Default";
+    qs<HTMLInputElement>("#start-url").value = "";
+    qs<HTMLInputElement>("#include-params").value = "";
+    qs<HTMLInputElement>("#exclude-params").value = "utm_source,utm_medium,utm_campaign";
+    qs<HTMLInputElement>("#max-urls").value = "5000";
+    qs<HTMLInputElement>("#max-depth").value = "4";
+    qs<HTMLInputElement>("#concurrency").value = "8";
     return;
   }
 
-  const payload: ProfileInput = {
+  qs<HTMLInputElement>("#profile-name").value = profile.name;
+  qs<HTMLInputElement>("#start-url").value = profile.start_url;
+  qs<HTMLInputElement>("#include-params").value = profile.include_params.join(",");
+  qs<HTMLInputElement>("#exclude-params").value = profile.exclude_params.join(",");
+  qs<HTMLInputElement>("#max-urls").value = String(profile.max_urls);
+  qs<HTMLInputElement>("#max-depth").value = String(profile.max_depth);
+  qs<HTMLInputElement>("#concurrency").value = String(profile.concurrency);
+}
+
+function buildProfileInput(): ProfileInput {
+  return {
     name: (qs<HTMLInputElement>("#profile-name").value || "Default").trim(),
     start_url: qs<HTMLInputElement>("#start-url").value.trim(),
     include_params: toList(qs<HTMLInputElement>("#include-params").value),
@@ -267,40 +316,154 @@ async function saveProfile(event: Event): Promise<void> {
     max_depth: Number(qs<HTMLInputElement>("#max-depth").value || 4),
     concurrency: Number(qs<HTMLInputElement>("#concurrency").value || 8)
   };
+}
 
-  state.selectedProfile = await invoke<Profile>("create_profile", {
+function getSelectedProfile(): Profile | null {
+  if (!state.selectedProfileId) return null;
+  return state.profiles.find((profile) => profile.id === state.selectedProfileId) ?? null;
+}
+
+function renderProfileSelect(): void {
+  const select = qs<HTMLSelectElement>("#profile-select");
+  const options = [
+    `<option value="">${state.profiles.length === 0 ? "No profiles saved" : "Select profile"}</option>`,
+    ...state.profiles.map(
+      (profile) =>
+        `<option value="${profile.id}">${profile.name} (id ${profile.id})</option>`
+    )
+  ];
+
+  select.innerHTML = options.join("");
+  select.value = state.selectedProfileId ? String(state.selectedProfileId) : "";
+}
+
+async function loadProfiles(projectId: number, preferredProfileId?: number): Promise<void> {
+  state.profiles = await invoke<Profile[]>("list_profiles", { projectId });
+
+  if (state.profiles.length === 0) {
+    state.selectedProfileId = null;
+    renderProfileSelect();
+    setProfileForm();
+    return;
+  }
+
+  const fallbackId = state.profiles[0].id;
+  const targetId = preferredProfileId && state.profiles.some((p) => p.id === preferredProfileId)
+    ? preferredProfileId
+    : state.selectedProfileId && state.profiles.some((p) => p.id === state.selectedProfileId)
+      ? state.selectedProfileId
+      : fallbackId;
+
+  state.selectedProfileId = targetId;
+  renderProfileSelect();
+  setProfileForm(getSelectedProfile() ?? undefined);
+}
+
+async function loadProjects(): Promise<void> {
+  state.projects = await invoke<Project[]>("list_projects");
+  const body = qs("#projects-body");
+
+  body.innerHTML = state.projects
+    .map(
+      (project) => `<tr>
+        <td>${project.id}</td>
+        <td>${project.name}</td>
+        <td>${new Date(project.updated_at).toLocaleString()}</td>
+        <td><button data-project-id="${project.id}" class="select-project" type="button">Select</button></td>
+      </tr>`
+    )
+    .join("");
+
+  document.querySelectorAll<HTMLButtonElement>(".select-project").forEach((button) => {
+    button.onclick = async () => {
+      const projectId = Number(button.dataset.projectId);
+      state.selectedProjectId = projectId;
+      state.activeRun = null;
+      state.runStatus = null;
+      qs("#profile-project-info").textContent = `Selected project #${projectId}. Configure or select a profile below.`;
+      await loadProfiles(projectId);
+      setStatus(`Project #${projectId} selected.`);
+      switchTab("profile");
+    };
+  });
+}
+
+async function saveNewProfile(): Promise<void> {
+  if (!state.selectedProjectId) {
+    setStatus("Select a project before saving a profile.");
+    return;
+  }
+
+  const payload = buildProfileInput();
+  if (!payload.name || !payload.start_url) {
+    setStatus("Profile name and start URL are required.");
+    return;
+  }
+
+  const profile = await invoke<Profile>("create_profile", {
     projectId: state.selectedProjectId,
     profileInput: payload
   });
-  setStatus(`Profile #${state.selectedProfile.id} saved.`);
+
+  await loadProfiles(state.selectedProjectId, profile.id);
+  setStatus(`Saved new profile: ${profile.name} (#${profile.id}).`);
+}
+
+async function updateSelectedProfile(): Promise<void> {
+  if (!state.selectedProfileId) {
+    setStatus("Select an existing profile before updating.");
+    return;
+  }
+
+  const payload = buildProfileInput();
+  if (!payload.name || !payload.start_url) {
+    setStatus("Profile name and start URL are required.");
+    return;
+  }
+
+  const updated = await invoke<Profile>("update_profile", {
+    profileId: state.selectedProfileId,
+    profileInput: payload
+  });
+
+  if (state.selectedProjectId) {
+    await loadProfiles(state.selectedProjectId, updated.id);
+  }
+  setStatus(`Updated profile: ${updated.name} (#${updated.id}).`);
 }
 
 async function startRun(): Promise<void> {
-  if (!state.selectedProjectId || !state.selectedProfile) {
-    setStatus("Create a profile before starting a run.");
+  if (!state.selectedProjectId || !state.selectedProfileId) {
+    setStatus("Select a project and profile before starting a run.");
     return;
   }
 
   state.activeRun = await invoke<Run>("start_run", {
     projectId: state.selectedProjectId,
-    profileId: state.selectedProfile.id
+    profileId: state.selectedProfileId
   });
-  setStatus(`Run #${state.activeRun.id} started.`);
+
+  const selectedProfile = getSelectedProfile();
+  setStatus(
+    `Run #${state.activeRun.id} started using profile ${selectedProfile?.name ?? state.selectedProfileId}.`
+  );
 }
 
 async function pollRun(): Promise<void> {
   if (!state.activeRun) return;
+
   try {
     state.runStatus = await invoke<RunStatus>("get_run_status", { runId: state.activeRun.id });
     setStatus(
       `Run #${state.runStatus.run_id}: ${state.runStatus.status} | pages: ${state.runStatus.pages_crawled} | errors: ${state.runStatus.errors_count}`
     );
+
     if (state.runStatus.status === "finished" || state.runStatus.status === "failed") {
       await loadPages();
       await loadIssues();
     }
-  } catch (err) {
-    console.error(err);
+  } catch (error) {
+    console.error(error);
   }
 }
 
@@ -323,13 +486,13 @@ async function loadPages(event?: Event): Promise<void> {
   qs("#pages-page-label").textContent = `Page ${response.page} / ${Math.max(1, Math.ceil(response.total / response.page_size))}`;
   qs("#pages-body").innerHTML = response.items
     .map(
-      (p) => `<tr>
-      <td>${p.id}</td>
-      <td>${p.status_code ?? "-"}</td>
-      <td title="${p.url_normalized}">${p.url_normalized}</td>
-      <td>${p.title ?? ""}</td>
-      <td>${p.h1 ?? ""}</td>
-      <td>${p.word_count}</td>
+      (page) => `<tr>
+      <td>${page.id}</td>
+      <td>${page.status_code ?? "-"}</td>
+      <td title="${page.url_normalized}">${page.url_normalized}</td>
+      <td>${page.title ?? ""}</td>
+      <td>${page.h1 ?? ""}</td>
+      <td>${page.word_count}</td>
     </tr>`
     )
     .join("");
@@ -352,12 +515,12 @@ async function loadIssues(event?: Event): Promise<void> {
   qs("#issues-page-label").textContent = `Page ${response.page} / ${Math.max(1, Math.ceil(response.total / response.page_size))}`;
   qs("#issues-body").innerHTML = response.items
     .map(
-      (i) => `<tr>
-      <td>${i.id}</td>
-      <td>${i.page_id}</td>
-      <td>${i.severity}</td>
-      <td>${i.code}</td>
-      <td>${i.message}</td>
+      (issue) => `<tr>
+      <td>${issue.id}</td>
+      <td>${issue.page_id}</td>
+      <td>${issue.severity}</td>
+      <td>${issue.code}</td>
+      <td>${issue.message}</td>
     </tr>`
     )
     .join("");
@@ -369,8 +532,8 @@ async function exportCsv(exportType: ExportType): Promise<void> {
     return;
   }
 
-  const path = qs<HTMLInputElement>("#export-path").value.trim();
-  if (!path) {
+  const destinationPath = qs<HTMLInputElement>("#export-path").value.trim();
+  if (!destinationPath) {
     setStatus("Set an export file path first.");
     return;
   }
@@ -378,7 +541,7 @@ async function exportCsv(exportType: ExportType): Promise<void> {
   const result = await invoke<{ path: string; rows: number }>("export_csv", {
     runId: state.activeRun.id,
     exportType,
-    destinationPath: path
+    destinationPath
   });
 
   qs("#export-log").textContent = `Exported ${result.rows} row(s) to ${result.path}`;
@@ -397,11 +560,41 @@ function wireEvents(): void {
     await invoke("create_project", { name });
     qs<HTMLInputElement>("#project-name").value = "";
     await loadProjects();
-    setStatus(`Project \"${name}\" created.`);
+    setStatus(`Project "${name}" created.`);
   });
 
-  qs("#profile-form").addEventListener("submit", (event) => {
-    void saveProfile(event);
+  qs("#profile-select").addEventListener("change", () => {
+    const selectedRaw = qs<HTMLSelectElement>("#profile-select").value;
+    state.selectedProfileId = selectedRaw ? Number(selectedRaw) : null;
+    const profile = getSelectedProfile();
+    setProfileForm(profile ?? undefined);
+
+    if (profile) {
+      setStatus(`Selected profile ${profile.name} (#${profile.id}).`);
+    }
+  });
+
+  qs("#refresh-profiles").addEventListener("click", () => {
+    if (!state.selectedProjectId) {
+      setStatus("Select a project before refreshing profiles.");
+      return;
+    }
+    void loadProfiles(state.selectedProjectId);
+  });
+
+  qs("#clear-profile-form").addEventListener("click", () => {
+    state.selectedProfileId = null;
+    renderProfileSelect();
+    setProfileForm();
+    setStatus("Profile form reset. Save to create a new profile.");
+  });
+
+  qs("#save-new-profile").addEventListener("click", () => {
+    void saveNewProfile();
+  });
+
+  qs("#update-profile").addEventListener("click", () => {
+    void updateSelectedProfile();
   });
 
   qs("#start-run").addEventListener("click", () => {
@@ -422,6 +615,7 @@ function wireEvents(): void {
     state.pagesPage = Math.max(1, state.pagesPage - 1);
     void loadPages();
   });
+
   qs("#pages-next").addEventListener("click", () => {
     state.pagesPage += 1;
     void loadPages();
@@ -431,6 +625,7 @@ function wireEvents(): void {
     state.issuesPage = Math.max(1, state.issuesPage - 1);
     void loadIssues();
   });
+
   qs("#issues-next").addEventListener("click", () => {
     state.issuesPage += 1;
     void loadIssues();

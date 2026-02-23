@@ -53,6 +53,40 @@ pub fn create_profile(
 }
 
 #[tauri::command]
+pub fn list_profiles(state: State<'_, AppState>, project_id: i64) -> Result<Vec<Profile>, String> {
+    state
+        .db
+        .list_profiles(project_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn update_profile(
+    state: State<'_, AppState>,
+    profile_id: i64,
+    profile_input: ProfileInput
+) -> Result<Profile, String> {
+    if profile_input.start_url.trim().is_empty() {
+        return Err("start_url is required".to_string());
+    }
+
+    let normalized = ProfileInput {
+        name: profile_input.name,
+        start_url: profile_input.start_url,
+        include_params: profile_input.include_params,
+        exclude_params: profile_input.exclude_params,
+        max_urls: profile_input.max_urls.max(1),
+        max_depth: profile_input.max_depth.max(0),
+        concurrency: profile_input.concurrency.clamp(1, 32)
+    };
+
+    state
+        .db
+        .update_profile(profile_id, &normalized)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn get_profile(state: State<'_, AppState>, profile_id: i64) -> Result<Profile, String> {
     state
         .db
